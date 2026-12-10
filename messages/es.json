@@ -11230,5 +11230,14 @@
       "error": "No pudimos cargar los grupos.",
       "retry": "Reintentar"
     }
+  },
+  "viewAs": {
+    "start": "Ver como estudiante",
+    "banner": "Viendo como {name}. Solo lectura, termina en {minutes} min.",
+    "exit": "Salir de la vista",
+    "errors": {
+      "notAllowed": "Solo puedes ver como un estudiante activo de tu escuela con el correo confirmado.",
+      "failed": "No se pudo iniciar la vista. Inténtalo de nuevo."
+    }
   }
 }

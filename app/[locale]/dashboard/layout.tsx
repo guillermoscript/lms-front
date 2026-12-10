@@ -9,6 +9,7 @@ import { ModeToggle } from "@/components/mode-toggle"
 import { UserNav } from "@/components/user-nav"
 import { LanguageSwitcher } from "@/components/language-switcher"
 import { GamificationHeaderCard } from "@/components/gamification/gamification-header-card"
+import { ViewAsBanner } from "@/components/shared/view-as-banner"
 import { VerifyEmailBanner } from "@/components/shared/verify-email-banner"
 import { AccessCutoffBanner } from "@/components/shared/access-cutoff-banner"
 import { FeeStandingBanner } from "@/components/admin/platform-fees/fee-standing-banner"
@@ -39,6 +40,7 @@ export default async function DashboardLayout({
             <SidebarProvider>
                 <AppSidebar userRole={role} challengesEnabled={challengesEnabled} />
                 <SidebarInset>
+                    <ViewAsBanner name={user?.user_metadata?.full_name || user?.email || ''} />
                     <header className="flex h-16 min-w-0 shrink-0 items-center gap-2 border-b px-4">
                         <SidebarTrigger className="-ml-1" />
                         <Separator orientation="vertical" className="mr-2 h-4" />

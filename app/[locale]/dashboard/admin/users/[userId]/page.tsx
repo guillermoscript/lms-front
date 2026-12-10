@@ -15,6 +15,7 @@ import {
   IconBook,
   IconCreditCard,
 } from '@tabler/icons-react'
+import { ViewAsButton } from '@/components/admin/view-as-button'
 import { UserActions } from '@/components/admin/user-actions'
 import {getCurrentTenantId, getCurrentUserId } from '@/lib/supabase/tenant'
 import { AdminBreadcrumb } from '@/components/admin/admin-breadcrumb'
@@ -124,13 +125,18 @@ export default async function UserDetailPage({ params }: PageProps) {
                 <p className="mt-1 text-muted-foreground">{profile.email}</p>
               </div>
             </div>
-            <UserActions
-              userId={userId}
-              userName={profile.full_name || profile.email}
-              currentRoles={roles}
-              isDeactivated={isDeactivated}
-              isBanned={isBanned}
-            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {membership.role === 'student' && !isBanned && !isDeactivated && (
+                <ViewAsButton userId={userId} />
+              )}
+              <UserActions
+                userId={userId}
+                userName={profile.full_name || profile.email}
+                currentRoles={roles}
+                isDeactivated={isDeactivated}
+                isBanned={isBanned}
+              />
+            </div>
           </div>
         </div>
       </header>

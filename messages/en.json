@@ -11230,5 +11230,14 @@
       "error": "We could not load the groups.",
       "retry": "Try again"
     }
+  },
+  "viewAs": {
+    "start": "View as student",
+    "banner": "Viewing as {name}. Read-only, ends in {minutes} min.",
+    "exit": "Exit view",
+    "errors": {
+      "notAllowed": "You can only view as an active student of your school with a confirmed email.",
+      "failed": "Could not start the view. Try again."
+    }
   }
 }
