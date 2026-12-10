@@ -8,6 +8,8 @@ import { cookieDomainForHost } from '@/lib/tenant/cookie-domain'
 import { guardChallengePath } from '@/lib/challenges/proxy-guard'
 import { createServerClient } from '@supabase/ssr'
 import { locales, defaultLocale } from './i18n'
+import { VIEW_AS_EXIT_PATH } from '@/lib/view-as/claim'
+import { viewAsVerdict } from '@/lib/view-as/proxy-guard'
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -285,6 +287,20 @@ export default async function proxy(request: NextRequest) {
       return NextResponse.redirect(platformUrl)
     }
     tenantId = tenant.id
+  }
+
+  // --- View as student: read-only, see lib/view-as/proxy-guard.ts ---
+  const viewAs = viewAsVerdict(request, tenantId)
+  if (viewAs.kind === 'block') {
+    return NextResponse.json({ success: false, error: 'Read-only: you are viewing as a student' }, { status: 403 })
+  }
+  if (viewAs.kind === 'redirect') {
+    const target = viewAs.to === 'exit' ? VIEW_AS_EXIT_PATH : '/dashboard/student'
+    return NextResponse.redirect(publicRedirectUrl(request, target))
+  }
+  if (viewAs.kind === 'exit-route') {
+    request.headers.set('x-tenant-id', tenantId)
+    return NextResponse.next({ request })
   }
 
   // For API routes and root SEO files (robots/sitemap live outside the locale
