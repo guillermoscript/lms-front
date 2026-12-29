@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendPendingPushes } from '@/lib/notifications/push'
+import { sendExamGradedEmails } from '@/lib/notifications/exam-graded-email'
 
 export const runtime = 'nodejs'
 // A run keeps claiming for up to RUN_TIME_BUDGET_MS (30 s) plus its last sends.
@@ -33,7 +34,10 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const result = await sendPendingPushes(createAdminClient())
+    const admin = createAdminClient()
+    const result = await sendPendingPushes(admin)
+    // A mail failure must not fail the push run.
+    await sendExamGradedEmails(admin).catch((err) => console.error('[send-pushes] exam emails failed', err))
     if (result.errors.length > 0) {
       console.error('[send-pushes] partial errors', result.errors)
     }

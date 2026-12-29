@@ -537,7 +537,11 @@
         },
         "errorLoading": "No pudimos cargar tus notificaciones.",
         "retry": "Reintentar",
-        "unread": "Sin leer"
+        "unread": "Sin leer",
+        "examGraded": {
+          "title": "Tu examen ya está calificado",
+          "content": "Ya puedes ver tu nota y los comentarios de «{exam}»."
+        }
       },
       "title": "Mi Aprendizaje",
       "welcome": "¡Bienvenido de nuevo! Continúa donde lo dejaste.",
