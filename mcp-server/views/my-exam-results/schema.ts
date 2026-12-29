@@ -7,6 +7,16 @@ const resultSchema = z.object({
   course_title: z.string().nullable(),
   score: z.number().nullable(),
   feedback: z.string().nullable(),
+  question_comments: z
+    .array(
+      z.object({
+        question: z.string(),
+        comment: z.string(),
+        points_earned: z.number(),
+        points_possible: z.number(),
+      })
+    )
+    .optional(),
   review_status: z.string().nullable(),
   submitted_at: z.string(),
 });

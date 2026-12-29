@@ -60,6 +60,9 @@ export function ExamBuilderHeader() {
       </div>
       {initialData?.exam_id && (
         <div className="ml-auto flex items-center gap-2">
+          <Link href={`/dashboard/teacher/courses/${courseId}/exams/${initialData.exam_id}/submissions`}>
+            <Button variant="outline" size="sm">{t('submissions')}</Button>
+          </Link>
           <ExamTestsDialog examId={initialData.exam_id} questions={testQuestions} hasUnsavedChanges={hasUnsavedChanges} />
           <VersionHistorySheet
             contentType="exam"

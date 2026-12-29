@@ -1469,7 +1469,8 @@
         "imageLabel": "Imagen de portada",
         "uploadImage": "Elegir imagen",
         "removeImage": "Quitar imagen",
-        "imageHint": "Se muestra en la página pública del curso (se recomienda 16:9)"
+        "imageHint": "Se muestra en la página pública del curso (se recomienda 16:9)",
+        "submissions": "Entregas"
       },
       "versionHistory": {
         "trigger": "Historial",
@@ -2236,8 +2237,8 @@
           "markAsLabel": "Marcar como",
           "correctButton": "Correcto",
           "incorrectButton": "Incorrecto",
-          "teacherNotesLabel": "Notas del Profesor",
-          "teacherNotesPlaceholder": "Añadir notas para esta respuesta...",
+          "teacherNotesLabel": "Comentario para el estudiante",
+          "teacherNotesPlaceholder": "Qué estuvo bien o mal, y por qué…",
           "teacherNotesBadge": "Notas del Profesor",
           "doneButton": "Listo",
           "gradeButton": "Calificar",
@@ -2245,12 +2246,14 @@
         },
         "finalReview": {
           "title": "Revisión Final y Feedback",
-          "teacherFeedbackLabel": "Feedback del Profesor",
+          "teacherFeedbackLabel": "Feedback general para el estudiante",
           "teacherFeedbackPlaceholder": "Proporciona comentarios generales sobre el desempeño del estudiante...",
           "finalNotice": "Guardar marcará esta entrega como revisada por el profesor.",
           "saveReviewButton": "Guardar y Finalizar Revisión",
           "saveSuccess": "Revisión guardada",
-          "saveError": "No se pudo guardar la revisión"
+          "saveError": "No se pudo guardar la revisión",
+          "ungraded": "{count, plural, one {Falta puntuar # pregunta} other {Faltan puntuar # preguntas}}",
+          "forbidden": "No tienes permiso para calificar esta entrega"
         }
       },
       "examSubmissionsReview": {
@@ -8499,6 +8502,19 @@
       "retry": "Reintentar calificación",
       "retrying": "Calificando…",
       "retryFailed": "La calificación volvió a fallar. Inténtalo de nuevo en un momento."
+    },
+    "correctAnswer": "Respuesta correcta",
+    "generalFeedback": "Comentario general de tu profesor",
+    "outcome": {
+      "correct": "Correcta",
+      "partial": "Parcialmente correcta",
+      "incorrect": "Incorrecta"
+    },
+    "summary": {
+      "correct": "Correctas: {count}",
+      "partial": "Parciales: {count}",
+      "incorrect": "Incorrectas: {count}",
+      "pending": "Pendientes: {count}"
     }
   },
   "puck": {

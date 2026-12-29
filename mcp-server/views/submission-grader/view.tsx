@@ -19,6 +19,8 @@ const STRINGS = {
     gradedCount: (graded: string, total: string) => `${graded}/${total} graded`,
     feedbackLabel: "Feedback to student",
     feedbackPlaceholder: "Write overall feedback…",
+    pointsInput: "Points",
+    commentPlaceholder: "What was right or wrong, and why…",
     saving: "Saving…",
     saved: "Saved ✓",
     saveGrade: "Save grade",
@@ -52,6 +54,8 @@ const STRINGS = {
     gradedCount: (graded: string, total: string) => `${graded}/${total} calificadas`,
     feedbackLabel: "Comentarios para el estudiante",
     feedbackPlaceholder: "Escribe comentarios generales…",
+    pointsInput: "Puntos",
+    commentPlaceholder: "Qué estuvo bien o mal, y por qué…",
     saving: "Guardando…",
     saved: "Guardado ✓",
     saveGrade: "Guardar nota",
@@ -131,6 +135,7 @@ function SubmissionGrader() {
 
   const [score, setScore] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, { points?: string; comment?: string }>>({});
   const [localStatus, setLocalStatus] = useState<string | null>(null);
   // useDynamicTool has no isError/error fields (unlike v1's useCallTool) — it
   // throws instead, so the save outcome is tracked locally from the catch.
@@ -138,7 +143,12 @@ function SubmissionGrader() {
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
 
   const { callTool: saveGrade, isPending: saving } = useDynamicTool<
-    { submission_id: number; score?: number; feedback?: string },
+    {
+      submission_id: number;
+      score?: number;
+      feedback?: string;
+      questions?: { question_id: number; points?: number; comment?: string }[];
+    },
     Record<string, unknown>
   >("lms_grade_submission");
 
@@ -162,14 +172,23 @@ function SubmissionGrader() {
   const feedbackVal = feedback ?? submission.feedback ?? "";
   const dirty =
     (score != null && score !== (submission.score != null ? String(submission.score) : "")) ||
-    (feedback != null && feedback !== (submission.feedback ?? ""));
+    (feedback != null && feedback !== (submission.feedback ?? "")) ||
+    Object.keys(drafts).length > 0;
 
   const handleSave = () => {
-    const payload: { submission_id: number; score?: number; feedback?: string } = {
+    const payload: Parameters<typeof saveGrade>[0] = {
       submission_id: submission.id,
     };
+    const edited = Object.entries(drafts).map(([id, d]) => ({
+      question_id: Number(id),
+      ...(d.points ? { points: Number(d.points) } : {}),
+      ...(d.comment !== undefined ? { comment: d.comment } : {}),
+    }));
+    if (edited.length > 0) payload.questions = edited;
     const n = parseFloat(scoreVal);
-    if (scoreVal !== "" && !Number.isNaN(n)) payload.score = n;
+    // With edited question points and an untouched score, the server recomputes it.
+    const recompute = score == null && edited.some((q) => q.points !== undefined);
+    if (!recompute && scoreVal !== "" && !Number.isNaN(n)) payload.score = n;
     if (feedbackVal !== (submission.feedback ?? "")) payload.feedback = feedbackVal;
 
     void (async () => {
@@ -407,6 +426,31 @@ function SubmissionGrader() {
                         <em className="text-zinc-400 dark:text-zinc-500">{t.noAnswer}</em>
                       )}
                     </div>
+                  </div>
+
+                  <div className="my-2.5 flex flex-wrap items-start gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={q.points_possible ?? undefined}
+                      step="any"
+                      aria-label={t.pointsInput}
+                      placeholder={t.pointsInput}
+                      value={drafts[q.question_id]?.points ?? (q.points_earned != null ? String(q.points_earned) : "")}
+                      onChange={(e) =>
+                        setDrafts((d) => ({ ...d, [q.question_id]: { ...d[q.question_id], points: e.target.value } }))
+                      }
+                      className="w-[80px] rounded-lg border border-zinc-200 bg-zinc-100 px-2.5 py-1.5 text-sm text-zinc-900 dark:border-zinc-800 dark:bg-zinc-800 dark:text-zinc-100"
+                    />
+                    <textarea
+                      aria-label={t.commentPlaceholder}
+                      placeholder={t.commentPlaceholder}
+                      value={drafts[q.question_id]?.comment ?? q.teacher_notes ?? ""}
+                      onChange={(e) =>
+                        setDrafts((d) => ({ ...d, [q.question_id]: { ...d[q.question_id], comment: e.target.value } }))
+                      }
+                      className="box-border min-h-[56px] min-w-[180px] flex-1 resize-y rounded-lg border border-zinc-200 bg-zinc-100 p-2 text-[13px] text-zinc-900 [font-family:inherit] dark:border-zinc-800 dark:bg-zinc-800 dark:text-zinc-100"
+                    />
                   </div>
 
                   {/* AI feedback + confidence */}

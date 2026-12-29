@@ -440,26 +440,21 @@ test.describe('Teacher grading queue (#674)', () => {
 
     // The wrong MC card shows what was picked and what was right.
     const wrongCard = teacher.locator('[data-slot="card"]', { hasText: mcWrong.text })
-    await expect(wrongCard).toContainText('0/5')
+    await expect(wrongCard.locator('input[type="number"]')).toHaveValue('0')
     await expect(wrongCard).toContainText('Selected')
     await expect(wrongCard).toContainText(mcWrong.correctOptionText)
 
     // The free-text card carries the student's answer and the parked 0/10.
     const freeCard = teacher.locator('[data-slot="card"]', { hasText: freeText.text })
     await expect(freeCard).toContainText(FREE_TEXT_ANSWER)
-    await expect(freeCard).toContainText('0/10')
+    await expect(freeCard.locator('input[type="number"]')).toHaveValue('')
 
-    // Override: open the editor, set points, mark correct, leave a note, close.
-    await domClick(teacher, freeCard.getByRole('button', { name: /^(grade|override)$/i }))
+    // Set the points and leave a comment for the student.
     await fillSettled(teacher, freeCard.locator('input[type="number"]'), String(OVERRIDE_POINTS))
-    await domClick(teacher, freeCard.getByRole('button', { name: /^correct$/i }))
     await fillSettled(teacher, freeCard.locator('textarea'), TEACHER_NOTE)
-    await domClick(teacher, freeCard.getByRole('button', { name: /^done$/i }))
-    await expect(freeCard).toContainText(`${OVERRIDE_POINTS}/10`)
-    await expect(freeCard).toContainText('Overridden')
 
     await domClick(teacher, teacher.getByRole('button', { name: /save & finalize review/i }))
-    // The server action redirects back to the list once the scores are written.
+    // Back to the list once the scores are written.
     await teacher.waitForURL(/\/submissions$/, { timeout: 120_000 })
 
     const graded = teacher.getByRole('row').filter({ hasText: 'Alice' })
@@ -547,7 +542,7 @@ test.describe('Teacher grading queue (#674)', () => {
     )
     const header = teacher.locator('body')
     await expect(header).toContainText('Submission Review', { timeout: 60_000 })
-    await expect(header).toContainText('N/A')
+    await expect(header).toContainText('—')
     await expect(header).not.toContainText('0%')
 
     // Student result page: not "0%".
