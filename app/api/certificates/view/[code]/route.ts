@@ -63,12 +63,13 @@ export async function GET(
 
     const template = certificate.certificate_templates
     const brand = await getSchoolBrand(certificate.tenant_id)
+    const locale = certificateLocale(request)
     const html = generateCertificateHTML({
-      locale: certificateLocale(request),
+      locale,
       qrDataUrl:
         template?.design_settings?.show_qr_code === false
           ? null
-          : await generateQRCode(certificateVerifyUrl(request, certificate.verification_code)),
+          : await generateQRCode(certificateVerifyUrl(request, certificate.verification_code, locale)),
       certificateNumber: certificate.verification_code,
       studentName,
       courseTitle,

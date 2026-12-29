@@ -197,7 +197,7 @@ export async function issueCertificate(
         const design = resolveCertificateDesign(template.design_settings, brand.outputs);
 
         // 12. Generate PDF certificate
-        const verificationUrl = `${appUrl}/verify/${verificationCode}`;
+        const verificationUrl = `${appUrl}${locale ? `/${locale}` : ''}/verify/${verificationCode}`;
 
         const { generateAndUploadPDF } = await import('./pdf-generator');
         const pdfUrl = await generateAndUploadPDF(

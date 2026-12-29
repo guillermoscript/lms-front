@@ -68,8 +68,8 @@ export async function GET(
     const courseTitle = certificate.courses?.title || certificate.credential_json?.credentialSubject?.achievement?.name || 'Course'
     const issuerName = certificate.certificate_templates?.issuer_name || certificate.credential_json?.issuer?.name || 'LMS Platform'
     const score = certificate.completion_data?.averageExamScore || undefined
-    const verificationUrl = certificateVerifyUrl(request, certificate.verification_code)
     const locale = certificateLocale(request)
+    const verificationUrl = certificateVerifyUrl(request, certificate.verification_code, locale)
 
     // PDF download
     if (format === 'pdf') {

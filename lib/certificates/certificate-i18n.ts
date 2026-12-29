@@ -58,8 +58,8 @@ export function certificateLocale(req: NextRequest): Locale {
 }
 
 /** The verify page on the school's own host, which is what the QR code opens. */
-export function certificateVerifyUrl(req: NextRequest, code: string): string {
+export function certificateVerifyUrl(req: NextRequest, code: string, locale: Locale): string {
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? req.nextUrl.host
   const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')
-  return `${proto}://${host}/verify/${encodeURIComponent(code)}`
+  return `${proto}://${host}/${locale}/verify/${encodeURIComponent(code)}`
 }
