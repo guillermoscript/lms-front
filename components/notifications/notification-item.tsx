@@ -70,7 +70,12 @@ export function NotificationItem({ row, role, variant, onOpened, onNavigate, onM
     () => (n.notification_type === 'community' ? parseCommunityNotificationMeta(n.metadata) : null),
     [n.notification_type, n.metadata]
   )
-  const href = community ? communityNotificationHref(community, role) : null
+  // Written by the `notify_exam_graded` trigger: localized here, links to the result.
+  const meta = n.metadata as { kind?: string; exam_title?: string; url?: string } | null
+  const examGraded = meta?.kind === 'exam_graded' && meta.url ? meta : null
+  const href = community ? communityNotificationHref(community, role) : (examGraded?.url ?? null)
+  const title = examGraded ? t('examGraded.title') : n.title
+  const text = examGraded ? t('examGraded.content', { exam: examGraded.exam_title ?? '' }) : n.content
   const when = formatDistanceToNow(new Date(row.created_at), { addSuffix: true, locale: dateLocale })
   const typeLabel = t.has(`types.${n.notification_type}`) ? t(`types.${n.notification_type}`) : n.notification_type
 
@@ -140,7 +145,7 @@ export function NotificationItem({ row, role, variant, onOpened, onNavigate, onM
     body = (
       <>
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          <span className={cn('text-foreground', read ? 'font-normal' : 'font-medium')}>{n.title}</span>
+          <span className={cn('text-foreground', read ? 'font-normal' : 'font-medium')}>{title}</span>
           {(n.priority === 'high' || n.priority === 'urgent') && (
             <Badge variant={n.priority === 'urgent' ? 'destructive' : 'secondary'} className="text-[10px]">
               {t(`priority.${n.priority}`)}
@@ -153,7 +158,7 @@ export function NotificationItem({ row, role, variant, onOpened, onNavigate, onM
             variant === 'compact' ? 'line-clamp-2' : 'whitespace-pre-wrap'
           )}
         >
-          {n.content}
+          {text}
         </span>
       </>
     )

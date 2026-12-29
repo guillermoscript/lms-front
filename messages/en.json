@@ -537,7 +537,11 @@
         },
         "errorLoading": "We couldn't load your notifications.",
         "retry": "Try again",
-        "unread": "Unread"
+        "unread": "Unread",
+        "examGraded": {
+          "title": "Your exam has been graded",
+          "content": "Your grade and feedback for \"{exam}\" are ready."
+        }
       },
       "title": "My Learning",
       "welcome": "Welcome back! Continue where you left off.",
