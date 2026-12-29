@@ -17,6 +17,7 @@ const questionSchema = z.object({
   ai_feedback: z.string().nullable(),
   ai_confidence: z.number().nullable(),
   is_overridden: z.boolean(),
+  teacher_notes: z.string().nullable().optional(),
 });
 
 export const propsSchema = z.object({

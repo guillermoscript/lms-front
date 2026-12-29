@@ -4,18 +4,18 @@ import BreadcrumbComponent from '@/components/exercises/breadcrumb-component'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { IconTrophy, IconCheck, IconX, IconClock, IconMessageChatbot, IconArrowLeft, IconUserCheck, IconHourglass, IconCertificate } from '@tabler/icons-react'
+import { IconClock, IconMessageChatbot, IconArrowLeft, IconUserCheck, IconHourglass, IconCertificate } from '@tabler/icons-react'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { PageShell } from '@/components/dashboard/page-shell'
 import { getCurrentUserId } from '@/lib/supabase/tenant'
 import { requireCourseAccess } from '@/lib/services/course-access-guard'
 import { getFormatter, getTranslations } from 'next-intl/server'
-import { describeExamFeedback, parseExamFeedback } from '@/lib/exams/feedback-codes'
+import { parseExamFeedback } from '@/lib/exams/feedback-codes'
 import { withExamAnswerKey } from '@/lib/exams/grading-secrets'
 import { RetryGrading } from './retry-grading'
-
-type ExamQuestionTypeKey = `questionType.${'multiple_choice' | 'true_false' | 'free_text'}`
+import { QuestionReview, OUTCOME_STYLE, type ReviewedQuestion } from './question-review'
+import { outcomeFromPoints, type QuestionOutcome } from '@/lib/exams/teacher-review'
 
 interface PageProps {
     params: Promise<{ courseId: string; examId: string }>
@@ -24,9 +24,8 @@ interface PageProps {
 export default async function ExamResultPage({ params }: PageProps) {
     const { courseId, examId } = await params
     const supabase = createAdminClient()
-    const [t, tFeedback, format] = await Promise.all([
+    const [t, format] = await Promise.all([
         getTranslations('examResult'),
-        getTranslations('examResult.feedback'),
         getFormatter(),
     ])
 
@@ -55,6 +54,7 @@ export default async function ExamResultPage({ params }: PageProps) {
           question_id,
           question_text,
           question_type,
+          points,
           question_options (
             option_id,
             option_text
@@ -67,6 +67,7 @@ export default async function ExamResultPage({ params }: PageProps) {
           ai_data,
           review_status,
           score,
+          feedback,
           exam_answers (
             answer_id,
             question_id,
@@ -93,6 +94,8 @@ export default async function ExamResultPage({ params }: PageProps) {
     `)
         .eq('exam_id', parseInt(examId))
         .eq('exam_submissions.student_id', userId)
+        .order('sequence', { referencedTable: 'exam_questions', ascending: true, nullsFirst: false })
+        .order('question_id', { referencedTable: 'exam_questions', ascending: true })
         .single()
 
     if (error || !examData) {
@@ -142,34 +145,6 @@ export default async function ExamResultPage({ params }: PageProps) {
         {} as Record<number, AnswerRow>
     )
 
-    // Match answer_text to an option — answer_text may be the option_id (MC)
-    // or the literal text "True"/"False" (TF), so check both
-    function findSelectedOption(options: ResultOption[], answerText: string | null | undefined) {
-        if (!answerText || !options) return null
-        return options.find((opt) =>
-            opt.option_id.toString() === answerText ||
-            opt.option_text.toLowerCase() === answerText.toLowerCase()
-        ) || null
-    }
-
-    // Build a lookup of whether the student's answer was correct per question
-    const correctOptionsByQuestion = examQuestions.reduce(
-        (acc: Record<number, boolean>, q: ResultQuestion) => {
-            if (q.question_type === 'multiple_choice' || q.question_type === 'true_false') {
-                const answer = answersByQuestionId[q.question_id]
-                if (answer) {
-                    const selectedOpt = findSelectedOption(q.question_options ?? [], answer.answer_text)
-                    if (selectedOpt !== null) {
-                        acc[q.question_id] = !!selectedOpt?.is_correct
-                    }
-                    // If no matching option found, leave undefined — let ?? fall through to qScore
-                }
-            }
-            return acc
-        },
-        {}
-    )
-
     const firstExam = examData;
     const courseData = firstExam?.courses;
     const courseTitle = (Array.isArray(courseData) ? courseData[0]?.title : (courseData as { title?: string | null } | null | undefined)?.title) || t('courseFallback');
@@ -182,80 +157,112 @@ export default async function ExamResultPage({ params }: PageProps) {
     ]
 
     // The deterministic grading branches store a status code, not prose
-    // (#725). A code is already conveyed by the review banner above the
-    // card — and after a teacher review "pending" would be stale — so the AI
-    // card only renders what the model actually wrote.
+    // (#725). A code is already conveyed by the status line and the outcome
+    // chips, so only real prose is shown.
     const overallFeedback = aiData?.overall_feedback || aiData?.summary
-    const overallIsStatusCode = parseExamFeedback(overallFeedback) !== null
-    const showAiAnalysis = !!aiData && !overallIsStatusCode
+    const aiSummary = parseExamFeedback(overallFeedback) ? null : overallFeedback
+    const teacherSummary = reviewStatus === 'teacher_reviewed' && !parseExamFeedback(submission.feedback)
+        ? (submission.feedback as string | null)?.trim()
+        : null
 
-    // Correct option per question, so a stored `incorrect` code can name it.
-    // A true/false question can define its answer either as a flagged option or
-    // in its own `correct_answer` column; the grader accepts both, so naming the
-    // right answer has to as well, or such a question shows a bare "Incorrect."
-    const correctAnswerByQuestionId = (examData.exam_questions || []).reduce(
-        (acc: Record<number, string | undefined>, q: {
-            question_id: number
-            correct_answer?: string | null
-            question_options?: { is_correct?: boolean; option_text?: string }[]
-        }) => {
-            acc[q.question_id] =
-                q.question_options?.find((opt) => opt.is_correct)?.option_text
-                ?? q.correct_answer
-                ?? undefined
-            return acc
-        },
-        {} as Record<number, string | undefined>
-    )
+    // Nothing is right or wrong until grading ran: the answer key is withheld.
+    const ungraded = reviewStatus === null || reviewStatus === 'pending'
+
+    const questions: ReviewedQuestion[] = examQuestions.map((question: ResultQuestion, index: number) => {
+        const answer = answersByQuestionId[question.question_id]
+        const qScore = questionScoresByQuestionId[question.question_id]
+        const type = question.question_type as ReviewedQuestion['type']
+        const answerText = answer?.answer_text ?? null
+        // answer_text is the option id (multiple choice) or "true"/"false".
+        const options = type === 'free_text' ? [] : (question.question_options ?? []).map((o: ResultOption) => ({
+            id: o.option_id,
+            text: o.option_text,
+            selected: !!answerText && (String(o.option_id) === answerText || o.option_text.toLowerCase() === answerText.toLowerCase()),
+            correct: !!o.is_correct,
+        }))
+        const selected = options.find((o) => o.selected)
+        // A teacher's grade wins: the parked row keeps ai_confidence = 0 (#674).
+        const teacherGraded = !!qScore?.is_overridden
+        const waiting = ungraded || (type === 'free_text' && !teacherGraded && (!qScore?.ai_feedback || qScore?.ai_confidence === 0))
+
+        let outcome: QuestionOutcome
+        if (waiting) outcome = 'pending'
+        else if (teacherGraded || (type === 'free_text' && qScore)) outcome = outcomeFromPoints(qScore.points_earned, qScore.points_possible)
+        else outcome = (selected ? selected.correct : qScore?.is_correct ?? answer?.is_correct) ? 'correct' : 'incorrect'
+
+        const teacherComment = qScore?.teacher_notes?.trim() || null
+        const stored = qScore?.ai_feedback || answer?.feedback
+        const aiComment = !waiting && !parseExamFeedback(stored) && stored !== teacherComment ? stored || null : null
+        const correctAnswer = !waiting && !options.some((o) => o.correct) && type !== 'free_text'
+            ? question.correct_answer ?? null
+            : null
+
+        return {
+            id: question.question_id,
+            number: index + 1,
+            type,
+            text: question.question_text,
+            outcome,
+            points: qScore && !waiting
+                ? { earned: Number(qScore.points_earned), possible: Number(qScore.points_possible) }
+                : null,
+            options,
+            answer: answerText,
+            correctAnswer,
+            teacherComment,
+            aiComment,
+            teacherGraded,
+        }
+    })
+
+    const counts = (['correct', 'partial', 'incorrect', 'pending'] as const)
+        .map((outcome) => ({ outcome, count: questions.filter((q) => q.outcome === outcome).length }))
+        .filter((c) => c.count > 0)
+    const scored = questions.every((q) => q.points)
+        ? questions.reduce(
+            (sum, q) => ({ earned: sum.earned + q.points!.earned, possible: sum.possible + q.points!.possible }),
+            { earned: 0, possible: 0 },
+        )
+        : null
 
     return (
         <PageShell variant="wide">
             <BreadcrumbComponent links={breadcrumbLinks} />
 
-            {/* Score Header */}
-            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-primary p-5 sm:p-8 md:p-12 text-primary-foreground shadow-2xl">
-                <div className="absolute top-0 right-0 p-4 sm:p-8 opacity-10">
-                    <IconTrophy className="h-24 w-24 sm:h-[180px] sm:w-[180px]" stroke={1} />
-                </div>
-
-                <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-8">
-                    <div className="space-y-3 sm:space-y-4 text-center md:text-left">
-                        <Badge variant="outline" className="text-primary-foreground border-primary-foreground/30 bg-primary-foreground/10 px-3 py-1">
-                            {t('completed')}
-                        </Badge>
-                        <h1 className="text-2xl sm:text-4xl md:text-5xl font-black">{examData.title}</h1>
-                        <p className="text-primary-foreground max-w-lg text-sm sm:text-base">{examData.description}</p>
-
-                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 sm:gap-6 pt-2 sm:pt-4">
-                            <div className="flex items-center gap-2">
-                                <div className="p-1.5 sm:p-2 rounded-lg bg-primary-foreground/10">
-                                    <IconClock size={18} />
-                                </div>
-                                <span className="text-xs sm:text-sm font-medium">{t('completedOn', { date: format.dateTime(new Date(submission.submission_date), { dateStyle: 'long' }) })}</span>
-                            </div>
-                        </div>
+            {/* Score */}
+            <Card>
+                <CardContent className="flex flex-col gap-6 py-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-2">
+                        <h1 className="text-2xl font-bold sm:text-3xl">{examData.title}</h1>
+                        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <IconClock className="h-4 w-4" aria-hidden="true" />
+                            {t('completedOn', { date: format.dateTime(new Date(submission.submission_date), { dateStyle: 'long' }) })}
+                        </p>
+                        <ul className="flex flex-wrap gap-2 pt-1">
+                            {counts.map(({ outcome, count }) => (
+                                <li key={outcome}>
+                                    <Badge variant="outline" className={OUTCOME_STYLE[outcome].chip}>
+                                        {t(`summary.${outcome}`, { count })}
+                                    </Badge>
+                                </li>
+                            ))}
+                        </ul>
                     </div>
-
-                    <div className="bg-card text-card-foreground rounded-2xl p-5 sm:p-8 flex flex-col items-center justify-center shadow-xl w-full md:w-auto md:min-w-[200px]">
-                        <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground mb-1">{t('finalScore')}</span>
+                    <div className="sm:text-right">
+                        <p className="text-sm font-medium text-muted-foreground">{t('finalScore')}</p>
                         {/* Ungraded shows as ungraded, not as 0% (PRODUCT.md principle 5). */}
                         {score == null ? (
                             <>
-                                <div className="text-5xl sm:text-6xl font-black mb-2" aria-label={t('notGradedYet')}>—</div>
-                                <span className="text-xs sm:text-sm font-medium text-muted-foreground">{t('notGradedYet')}</span>
+                                <p className="text-5xl font-bold" aria-label={t('notGradedYet')}>—</p>
+                                <p className="text-sm text-muted-foreground">{t('notGradedYet')}</p>
                             </>
                         ) : (
-                            <div className="text-5xl sm:text-6xl font-black mb-2">{Math.round(score)}%</div>
+                            <p className="text-5xl font-bold tabular-nums">{Math.round(score)}%</p>
                         )}
-                        <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden mt-3 sm:mt-4">
-                            <div
-                                className="h-full bg-primary transition-all duration-1000"
-                                style={{ width: `${score ?? 0}%` }}
-                            />
-                        </div>
+                        {scored && <p className="text-sm text-muted-foreground tabular-nums">{t('points', scored)}</p>}
                     </div>
-                </div>
-            </div>
+                </CardContent>
+            </Card>
 
             {/* Review Status Banner */}
             {(reviewStatus === null || reviewStatus === 'pending') && (
@@ -333,270 +340,52 @@ export default async function ExamResultPage({ params }: PageProps) {
                 </Card>
             )}
 
-            {/* AI Analysis Section */}
-            {showAiAnalysis && (
-                <Card className="border-2 border-primary/25 shadow-lg overflow-hidden bg-brand-tint">
-                    <CardHeader className="bg-primary p-4 sm:p-6 text-primary-foreground">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2 bg-primary-foreground/20 rounded-lg shrink-0">
-                                <IconMessageChatbot className="h-5 w-5 sm:h-7 sm:w-7" />
-                            </div>
-                            <CardTitle className="text-base sm:text-xl font-bold">{t('aiAnalysis.title')}</CardTitle>
-                        </div>
+            {teacherSummary && (
+                <Card className="border-primary/25 bg-brand-tint">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-lg text-brand-text">
+                            <IconUserCheck className="h-5 w-5" aria-hidden="true" />
+                            {t('generalFeedback')}
+                        </CardTitle>
                     </CardHeader>
-                    <CardContent className="p-4 sm:p-6">
-                        <div className="prose prose-lg dark:prose-invert max-w-none">
-                            <p className="text-foreground leading-relaxed font-medium text-base">
-                                {overallFeedback || t('aiAnalysis.fallback')}
-                            </p>
-                        </div>
+                    <CardContent>
+                        <p className="max-w-prose whitespace-pre-wrap leading-relaxed">{teacherSummary}</p>
                     </CardContent>
                 </Card>
             )}
 
-            {/* Detailed Review */}
-            <div className="space-y-4 sm:space-y-6">
-                <h2 className="text-xl sm:text-2xl font-bold px-1 sm:px-2">{t('detailedReview')}</h2>
-                <div className="space-y-4">
-                    {examQuestions.map((question: ResultQuestion, idx: number) => {
-                        const answer = answersByQuestionId[question.question_id];
-                        const qScore = questionScoresByQuestionId[question.question_id];
-                        // For MC/TF, derive correctness from the options (ground truth);
-                        // for free_text, fall back to scored/answer fields
-                        const isCorrect = (question.question_type === 'multiple_choice' || question.question_type === 'true_false')
-                            ? correctOptionsByQuestion[question.question_id] ?? qScore?.is_correct ?? answer?.is_correct
-                            : qScore?.is_correct ?? answer?.is_correct;
-                        // A teacher override is a grade: the parked row keeps its
-                        // ai_confidence = 0 / "Pending teacher review." text, so
-                        // is_overridden must win or the student keeps seeing
-                        // "Pending Review" after the teacher graded it (#674).
-                        const isFreeTextPending = question.question_type === 'free_text'
-                            && !qScore?.is_overridden
-                            && (!qScore?.ai_feedback || qScore?.ai_confidence === 0);
+            {aiSummary && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <IconMessageChatbot className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                            {t('aiAnalysis.title')}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="max-w-prose whitespace-pre-wrap leading-relaxed">{aiSummary}</p>
+                    </CardContent>
+                </Card>
+            )}
 
-                        return (
-                            <Card key={question.question_id} className={cn(
-                                "border-2 transition-all duration-300",
-                                isFreeTextPending
-                                    ? "border-warning/40 bg-card"
-                                    : isCorrect
-                                        ? "border-success/40 bg-card"
-                                        : "border-destructive/40 bg-card"
-                            )}>
-                                <CardHeader className="pb-3 border-b border-muted/10 px-4 sm:px-6">
-                                    <div className="flex items-start justify-between gap-3 sm:gap-4">
-                                        <div className="space-y-1 min-w-0">
-                                            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-muted-foreground uppercase tracking-widest">
-                                                {t('question', { number: idx + 1 })}
-                                                <Badge variant="secondary" className="lowercase font-medium text-[10px] sm:text-xs">{t(`questionType.${question.question_type}` as ExamQuestionTypeKey)}</Badge>
-                                            </div>
-                                            <h3 className="text-base sm:text-xl font-bold">{question.question_text}</h3>
-                                        </div>
-                                        <div className={cn(
-                                            "p-1.5 sm:p-2 rounded-xl shrink-0",
-                                            isFreeTextPending
-                                                ? "bg-warning/15 text-warning"
-                                                : isCorrect
-                                                    ? "bg-success/15 text-success"
-                                                    : "bg-destructive/15 text-destructive"
-                                        )}>
-                                            {isFreeTextPending ? <IconHourglass className="h-5 w-5 sm:h-7 sm:w-7" /> : isCorrect ? <IconCheck className="h-5 w-5 sm:h-7 sm:w-7" /> : <IconX className="h-5 w-5 sm:h-7 sm:w-7" />}
-                                        </div>
-                                    </div>
-                                </CardHeader>
-                                <CardContent className="pt-4 sm:pt-6 space-y-3 sm:space-y-4 px-4 sm:px-6">
-                                    {/* Multiple Choice Options */}
-                                    {question.question_type === 'multiple_choice' && (
-                                        <div className="grid gap-2.5 sm:gap-3">
-                                            {question.question_options?.map((opt: ResultOption) => {
-                                                const isSelected = answer?.answer_text === opt.option_id.toString()
-                                                    || (answer?.answer_text?.toLowerCase() === opt.option_text?.toLowerCase());
-                                                const isOptionCorrect = opt.is_correct;
-
-                                                return (
-                                                    <div key={opt.option_id} className={cn(
-                                                        "p-3.5 sm:p-5 rounded-xl border-2 transition-all",
-                                                        isSelected && isOptionCorrect && "border-success bg-success/15 shadow-md",
-                                                        isSelected && !isOptionCorrect && "border-destructive bg-destructive/15 shadow-md",
-                                                        !isSelected && isOptionCorrect && "border-success/40 bg-success/10",
-                                                        !isSelected && !isOptionCorrect && "border-border bg-muted"
-                                                    )}>
-                                                        <div className="flex items-start sm:items-center justify-between gap-2">
-                                                            <span className={cn(
-                                                                "font-bold text-sm sm:text-base",
-                                                                isSelected && isOptionCorrect && "text-success",
-                                                                isSelected && !isOptionCorrect && "text-destructive",
-                                                                !isSelected && isOptionCorrect && "text-success",
-                                                                !isSelected && !isOptionCorrect && "text-muted-foreground"
-                                                            )}>{opt.option_text}</span>
-                                                            {(isSelected || isOptionCorrect) && (
-                                                                <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
-                                                                    {isSelected && (
-                                                                        <Badge
-                                                                            className={cn(
-                                                                                "rounded-md font-bold text-[10px] sm:text-xs",
-                                                                                isOptionCorrect
-                                                                                    ? "bg-success text-success-foreground"
-                                                                                    : "bg-destructive text-destructive-foreground"
-                                                                            )}
-                                                                        >
-                                                                            {t('yourChoice')}
-                                                                        </Badge>
-                                                                    )}
-                                                                    {isOptionCorrect && (
-                                                                        <Badge className="bg-success text-success-foreground rounded-md font-bold text-[10px] sm:text-xs">
-                                                                            {t('correct')}
-                                                                        </Badge>
-                                                                    )}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-
-                                    {/* True/False Questions */}
-                                    {question.question_type === 'true_false' && (
-                                        <div className="grid gap-2.5 sm:gap-3">
-                                            {question.question_options?.map((opt: ResultOption) => {
-                                                const isSelected = answer?.answer_text === opt.option_id.toString()
-                                                    || (answer?.answer_text?.toLowerCase() === opt.option_text?.toLowerCase());
-                                                const isOptionCorrect = opt.is_correct;
-
-                                                return (
-                                                    <div key={opt.option_id} className={cn(
-                                                        "p-3.5 sm:p-5 rounded-xl border-2 transition-all",
-                                                        isSelected && isOptionCorrect && "border-success bg-success/15 shadow-md",
-                                                        isSelected && !isOptionCorrect && "border-destructive bg-destructive/15 shadow-md",
-                                                        !isSelected && isOptionCorrect && "border-success/40 bg-success/10",
-                                                        !isSelected && !isOptionCorrect && "border-border bg-muted"
-                                                    )}>
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <span className={cn(
-                                                                "font-bold text-base sm:text-lg",
-                                                                isSelected && isOptionCorrect && "text-success",
-                                                                isSelected && !isOptionCorrect && "text-destructive",
-                                                                !isSelected && isOptionCorrect && "text-success",
-                                                                !isSelected && !isOptionCorrect && "text-muted-foreground"
-                                                            )}>{opt.option_text}</span>
-                                                            {(isSelected || isOptionCorrect) && (
-                                                                <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
-                                                                    {isSelected && (
-                                                                        <Badge
-                                                                            className={cn(
-                                                                                "rounded-md font-bold text-[10px] sm:text-xs",
-                                                                                isOptionCorrect
-                                                                                    ? "bg-success text-success-foreground"
-                                                                                    : "bg-destructive text-destructive-foreground"
-                                                                            )}
-                                                                        >
-                                                                            {t('yourChoice')}
-                                                                        </Badge>
-                                                                    )}
-                                                                    {isOptionCorrect && (
-                                                                        <Badge className="bg-success text-success-foreground rounded-md font-bold text-[10px] sm:text-xs">
-                                                                            {t('correct')}
-                                                                        </Badge>
-                                                                    )}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-
-                                    {/* Free Text Questions */}
-                                    {question.question_type === 'free_text' && (() => {
-                                        const questionScore = questionScoresByQuestionId[question.question_id];
-                                        const hasTeacherOverride = !!questionScore?.is_overridden;
-                                        const isPendingReview = !hasTeacherOverride
-                                            && (!questionScore?.ai_feedback || questionScore?.ai_confidence === 0);
-
-                                        return (
-                                            <div className="space-y-3">
-                                                <div className={cn(
-                                                    "p-3.5 sm:p-5 rounded-xl border-2",
-                                                    isPendingReview
-                                                        ? "bg-warning/10 border-warning/30"
-                                                        : isCorrect
-                                                            ? "bg-success/10 border-success/30"
-                                                            : "bg-brand-tint border-primary/25"
-                                                )}>
-                                                    <p className="text-xs font-bold uppercase text-muted-foreground mb-2">{t('yourSubmission')}</p>
-                                                    <p className="font-medium text-foreground text-base leading-relaxed">
-                                                        {answer?.answer_text || t('noAnswer')}
-                                                    </p>
-                                                </div>
-
-                                                {/* Score breakdown for free text */}
-                                                {questionScore && !isPendingReview && (
-                                                    <div className="flex items-center gap-3 px-2">
-                                                        <Badge variant="secondary" className="font-bold">
-                                                            {t('points', { earned: questionScore.points_earned, possible: questionScore.points_possible })}
-                                                        </Badge>
-                                                        {hasTeacherOverride && (
-                                                            <Badge className="bg-primary text-primary-foreground font-bold gap-1">
-                                                                <IconUserCheck size={14} />
-                                                                {t('teacherReviewedBadge')}
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                )}
-
-                                                {isPendingReview && (
-                                                    <div className="bg-warning/10 border-l-4 border-warning p-3.5 sm:p-5 rounded-r-xl">
-                                                        <div className="flex items-center gap-2 font-bold mb-2 text-warning">
-                                                            <IconHourglass size={20} />
-                                                            <span>{t('questionPending.title')}</span>
-                                                        </div>
-                                                        <p className="text-warning text-sm leading-relaxed">
-                                                            {t('questionPending.description')}
-                                                        </p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })()}
-
-                                    {/* Per-question AI/Teacher feedback */}
-                                    {(() => {
-                                        const questionScore = questionScoresByQuestionId[question.question_id];
-                                        const isTeacherFeedback = !!questionScore?.is_overridden;
-                                        // Stored codes (and the legacy English sentences) are
-                                        // translated here; real AI prose passes through.
-                                        const feedbackText = isTeacherFeedback
-                                            ? questionScore?.teacher_notes
-                                            : describeExamFeedback(
-                                                questionScore?.ai_feedback || answer?.feedback,
-                                                tFeedback,
-                                                { correctAnswer: correctAnswerByQuestionId[question.question_id] },
-                                            );
-
-                                        const stillPending = question.question_type === 'free_text'
-                                            && !questionScore?.is_overridden
-                                            && questionScore?.ai_confidence === 0;
-                                        if (!feedbackText || stillPending) return null;
-
-                                        return (
-                                            <div className="bg-brand-tint border-l-4 border-primary p-3.5 sm:p-5 rounded-r-xl">
-                                                <div className="flex items-center gap-2 font-bold mb-2 text-brand-text">
-                                                    {isTeacherFeedback ? <IconUserCheck size={20} /> : <IconMessageChatbot size={20} />}
-                                                    <span>{isTeacherFeedback ? t('teacherFeedback') : t('aiFeedback')}</span>
-                                                </div>
-                                                <p className="text-brand-text text-base leading-relaxed">{feedbackText}</p>
-                                            </div>
-                                        );
-                                    })()}
-                                </CardContent>
-                            </Card>
-                        );
-                    })}
-                </div>
-            </div>
+            <section className="space-y-4">
+                <h2 className="text-xl font-bold">{t('detailedReview')}</h2>
+                <nav aria-label={t('detailedReview')} className="flex flex-wrap gap-2">
+                    {questions.map((q) => (
+                        <a
+                            key={q.id}
+                            href={`#question-${q.id}`}
+                            aria-label={`${t('question', { number: q.number })}: ${q.outcome === 'pending' ? t('questionPending.title') : t(`outcome.${q.outcome}`)}`}
+                            className={cn('flex h-10 w-10 items-center justify-center rounded-lg border text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring', OUTCOME_STYLE[q.outcome].chip)}
+                        >
+                            {q.number}
+                        </a>
+                    ))}
+                </nav>
+                {questions.map((q) => (
+                    <QuestionReview key={q.id} question={q} />
+                ))}
+            </section>
 
             {/* Footer Actions */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 pt-6 sm:pt-10">

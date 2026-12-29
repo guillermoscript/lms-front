@@ -1469,7 +1469,8 @@
         "imageLabel": "Cover image",
         "uploadImage": "Choose image",
         "removeImage": "Remove image",
-        "imageHint": "Shown on the public course page (16:9 recommended)"
+        "imageHint": "Shown on the public course page (16:9 recommended)",
+        "submissions": "Submissions"
       },
       "versionHistory": {
         "trigger": "History",
@@ -2236,8 +2237,8 @@
           "markAsLabel": "Mark as",
           "correctButton": "Correct",
           "incorrectButton": "Incorrect",
-          "teacherNotesLabel": "Teacher Notes",
-          "teacherNotesPlaceholder": "Add notes for this answer...",
+          "teacherNotesLabel": "Comment for the student",
+          "teacherNotesPlaceholder": "What was right or wrong, and why…",
           "teacherNotesBadge": "Teacher Notes",
           "doneButton": "Done",
           "gradeButton": "Grade",
@@ -2245,12 +2246,14 @@
         },
         "finalReview": {
           "title": "Final Review & Feedback",
-          "teacherFeedbackLabel": "Teacher Feedback",
+          "teacherFeedbackLabel": "General feedback for the student",
           "teacherFeedbackPlaceholder": "Provide overall feedback on the student's performance...",
           "finalNotice": "Saving will mark this submission as teacher-reviewed.",
           "saveReviewButton": "Save & Finalize Review",
           "saveSuccess": "Review saved",
-          "saveError": "Failed to save the review"
+          "saveError": "Failed to save the review",
+          "ungraded": "{count, plural, one {# question still needs points} other {# questions still need points}}",
+          "forbidden": "You don't have permission to grade this submission"
         }
       },
       "examSubmissionsReview": {
@@ -8499,6 +8502,19 @@
       "retry": "Retry grading",
       "retrying": "Grading…",
       "retryFailed": "Grading failed again. Try again in a moment."
+    },
+    "correctAnswer": "Correct answer",
+    "generalFeedback": "General feedback from your teacher",
+    "outcome": {
+      "correct": "Correct",
+      "partial": "Partially correct",
+      "incorrect": "Incorrect"
+    },
+    "summary": {
+      "correct": "{count} correct",
+      "partial": "{count} partial",
+      "incorrect": "{count} incorrect",
+      "pending": "{count} pending"
     }
   },
   "puck": {

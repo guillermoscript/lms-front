@@ -613,6 +613,9 @@ export default async function CourseManagementPage({ params, searchParams }: Pag
                       </CardContent>
                     </Card>
                   </Link>
+                    <Link href={`/dashboard/teacher/courses/${courseId}/exams/${exam.exam_id}/submissions`} className="shrink-0">
+                      <Button variant="outline" size="sm">{t('assessments.submissions')}</Button>
+                    </Link>
                   </div>
                 ) }))}
                 emptyState={(

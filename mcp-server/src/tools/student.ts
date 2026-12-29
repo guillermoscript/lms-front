@@ -103,6 +103,14 @@ async function loadLessonForLearner(session: LmsSession, lessonId: number) {
   };
 }
 
+interface QuestionCommentRow {
+  question_id: number;
+  points_earned: number;
+  points_possible: number;
+  teacher_notes: string | null;
+  exam_questions: { question_text: string; sequence: number | null } | null;
+}
+
 export function registerStudentTools(server: LmsServer) {
   // ── lms_my_learning ─────────────────────────────────────────────────────────
   server.tool(
@@ -414,7 +422,7 @@ export function registerStudentTools(server: LmsServer) {
           .getClient()
           .from("exam_submissions")
           .select(
-            "submission_id, exam_id, score, feedback, review_status, submission_date, exams(title, course_id, courses(title))",
+            "submission_id, exam_id, score, feedback, review_status, submission_date, exams(title, course_id, courses(title)), exam_question_scores(question_id, points_earned, points_possible, teacher_notes, exam_questions(question_text, sequence))",
             { count: "exact" }
           )
           .eq("student_id", session.getUserId())
@@ -436,6 +444,15 @@ export function registerStudentTools(server: LmsServer) {
             course_title: exam?.courses?.title ?? null,
             score: s.score !== null ? Number(s.score) : null,
             feedback: s.feedback,
+            question_comments: ((s.exam_question_scores ?? []) as unknown as QuestionCommentRow[])
+              .filter((q) => q.teacher_notes)
+              .sort((a, b) => (a.exam_questions?.sequence ?? a.question_id) - (b.exam_questions?.sequence ?? b.question_id))
+              .map((q) => ({
+                question: q.exam_questions?.question_text ?? "",
+                comment: q.teacher_notes as string,
+                points_earned: Number(q.points_earned),
+                points_possible: Number(q.points_possible),
+              })),
             review_status: s.review_status,
             submitted_at: s.submission_date,
           };
@@ -461,7 +478,14 @@ export function registerStudentTools(server: LmsServer) {
           output: text(
             results.length === 0
               ? "You have no exam submissions yet."
-              : `Found ${count ?? results.length} exam submission(s)${avg !== null ? `, average score ${avg}` : ""}.`
+              : [
+                  `Found ${count ?? results.length} exam submission(s)${avg !== null ? `, average score ${avg}` : ""}.`,
+                  ...results.flatMap((r) =>
+                    r.question_comments.map(
+                      (q) => `[${r.exam_title}] ${q.question} (${q.points_earned}/${q.points_possible}): ${q.comment}`
+                    )
+                  ),
+                ].join("\n")
           ),
         });
       } catch (err) {

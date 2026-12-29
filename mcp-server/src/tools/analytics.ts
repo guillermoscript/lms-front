@@ -85,6 +85,79 @@ export type ExamAggregate = {
 };
 
 /**
+ * Writes per-question points and comments and returns the recomputed 0–100
+ * score. Writes nothing unless every question ends up graded (parked free-text
+ * rows sit at 0 points with confidence 0: ungraded, not wrong).
+ */
+async function gradeQuestions(
+  supabase: ReturnType<LmsSession["getClient"]>,
+  sub: { submission_id: unknown; exam_id: unknown },
+  inputs: { question_id: number; points?: number; comment?: string }[],
+  teacherId: string
+): Promise<{ score: number | null; error?: string }> {
+  const [{ data: questions, error: qErr }, { data: rows, error: rErr }] = await Promise.all([
+    supabase.from("exam_questions").select("question_id, points").eq("exam_id", sub.exam_id as number),
+    supabase
+      .from("exam_question_scores")
+      .select("question_id, points_earned, ai_confidence, is_overridden, teacher_notes")
+      .eq("submission_id", sub.submission_id as number),
+  ]);
+  if (qErr || rErr) return { score: null, error: `Loading questions: ${(qErr ?? rErr)!.message}` };
+
+  const possibleById = new Map((questions ?? []).map((q: any) => [q.question_id, Number(q.points) || 10]));
+  const earnedById = new Map<number, number>();
+  const rowById = new Map((rows ?? []).map((r: any) => [r.question_id, r]));
+  for (const r of rows ?? []) {
+    const parked = !(r as any).is_overridden && (r as any).ai_confidence === 0;
+    if (!parked) earnedById.set((r as any).question_id, Number((r as any).points_earned));
+  }
+
+  const now = new Date().toISOString();
+  const writes = [];
+  for (const input of inputs) {
+    const possible = possibleById.get(input.question_id);
+    if (possible === undefined)
+      return { score: null, error: `Question ${input.question_id} is not part of this exam.` };
+    const points = input.points === undefined ? earnedById.get(input.question_id) : Math.min(input.points, possible);
+    if (points === undefined)
+      return { score: null, error: `Question ${input.question_id} is not graded yet: provide its points.` };
+    earnedById.set(input.question_id, points);
+    writes.push({
+      submission_id: sub.submission_id as number,
+      question_id: input.question_id,
+      points_earned: points,
+      points_possible: possible,
+      is_correct: points >= possible,
+      teacher_id: teacherId,
+      teacher_notes:
+        input.comment === undefined
+          ? ((rowById.get(input.question_id) as any)?.teacher_notes ?? null)
+          : input.comment.trim() || null,
+      is_overridden: true,
+      reviewed_at: now,
+    });
+  }
+
+  // All or nothing: saving publishes to the student, so never a half-graded exam.
+  const missing = [...possibleById.keys()].filter((id) => !earnedById.has(id));
+  if (missing.length > 0)
+    return { score: null, error: `Nothing was saved. Also provide points for question(s): ${missing.join(", ")}.` };
+
+  const { error } = await supabase
+    .from("exam_question_scores")
+    .upsert(writes, { onConflict: "submission_id,question_id" });
+  if (error) return { score: null, error: `Saving question grades: ${error.message}` };
+
+  let earned = 0;
+  let possible = 0;
+  for (const [id, points] of possibleById) {
+    earned += earnedById.get(id)!;
+    possible += points;
+  }
+  return { score: possible > 0 ? Math.round((earned / possible) * 100) : null };
+}
+
+/**
  * Per-student exam figures for the progress roster.
  *
  * `submitted` and the graded count are deliberately separate. They used to be
@@ -455,7 +528,7 @@ export function registerAnalyticsTools(server: LmsServer) {
             supabase
               .from("exam_question_scores")
               .select(
-                "question_id, student_answer, points_earned, points_possible, is_correct, ai_feedback, ai_confidence, is_overridden"
+                "question_id, student_answer, points_earned, points_possible, is_correct, ai_feedback, ai_confidence, is_overridden, teacher_notes"
               )
               .eq("submission_id", submission_id),
             supabase
@@ -514,6 +587,7 @@ export function registerAnalyticsTools(server: LmsServer) {
               s?.ai_feedback ?? a?.feedback ?? (aif.feedback as string | undefined) ?? null,
             ai_confidence: s?.ai_confidence ?? (aif.confidence as number | undefined) ?? null,
             is_overridden: !!s?.is_overridden,
+            teacher_notes: (s?.teacher_notes as string | null | undefined) ?? null,
           };
         });
 
@@ -561,7 +635,7 @@ export function registerAnalyticsTools(server: LmsServer) {
     {
       name: "lms_grade_submission",
       description:
-        "Record a teacher's grade for an exam submission: set the overall score (0–100) and/or written feedback and mark it teacher-reviewed. Writes through row-level security (only the exam's owner may grade). Use after reviewing a submission with lms_get_submission_for_grading.",
+        "Record a teacher's grade for an exam submission: set points and a comment on individual questions, general written feedback and/or the overall score (0–100), and mark it teacher-reviewed. SAVING PUBLISHES IMMEDIATELY: the student sees the score and every comment on their result page. First show the teacher your proposed points and comments, and call this only after they approve. Question grades are all-or-nothing: every question still ungraded must be included. Writes through row-level security (only the exam's owner may grade). Use after reviewing a submission with lms_get_submission_for_grading.",
       schema: z.object({
         submission_id: z.number().describe("The submission ID to grade"),
         score: z
@@ -569,11 +643,21 @@ export function registerAnalyticsTools(server: LmsServer) {
           .min(0)
           .max(100)
           .optional()
-          .describe("Overall score 0–100. Omit to keep the current score."),
+          .describe("Overall score 0–100. Omit to compute it from the question points (when all are graded) or keep the current score."),
         feedback: z
           .string()
           .optional()
           .describe("Overall written feedback for the student. Omit to keep current."),
+        questions: z
+          .array(
+            z.object({
+              question_id: z.number(),
+              points: z.number().min(0).optional().describe("Points earned. Omit to keep the current points."),
+              comment: z.string().optional().describe("What the student got right or wrong and why. Omit to keep current."),
+            })
+          )
+          .optional()
+          .describe("Per-question points and comments, using question_id from lms_get_submission_for_grading."),
       }),
       annotations: {
         readOnlyHint: false,
@@ -582,7 +666,7 @@ export function registerAnalyticsTools(server: LmsServer) {
         openWorldHint: true,
       },
     },
-    async ({ submission_id, score, feedback }, ctx) => {
+    async ({ submission_id, score, feedback, questions }, ctx) => {
       try {
         let session: LmsSession;
         try {
@@ -591,8 +675,8 @@ export function registerAnalyticsTools(server: LmsServer) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
 
-        if (score === undefined && feedback === undefined) {
-          return errorResult("Provide a score and/or feedback to grade the submission.");
+        if (score === undefined && feedback === undefined && !questions?.length) {
+          return errorResult("Provide a score, feedback or question grades.");
         }
 
         const supabase = session.getClient();
@@ -608,7 +692,14 @@ export function registerAnalyticsTools(server: LmsServer) {
 
         await session.verifyExamOwnership(sub.exam_id as number);
 
-        const finalScore = score ?? (sub.score as number | null);
+        let computedScore: number | null = null;
+        if (questions?.length) {
+          const graded = await gradeQuestions(supabase, sub, questions, session.getUserId());
+          if (graded.error) return errorResult(graded.error);
+          computedScore = graded.score;
+        }
+
+        const finalScore = score ?? computedScore ?? (sub.score as number | null);
         const finalFeedback = feedback ?? (sub.feedback as string | null);
 
         // Primary write: the submission row (RLS: tenant teacher/admin may update).

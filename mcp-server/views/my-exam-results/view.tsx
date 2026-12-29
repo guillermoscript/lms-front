@@ -134,6 +134,7 @@ function MyExamResults() {
                 const graded = r.score !== null;
                 const passed = graded && (r.score ?? 0) >= PASS_THRESHOLD;
                 const isOpen = expanded.has(r.submission_id);
+                const hasNotes = !!r.feedback || !!r.question_comments?.length;
                 return (
                   <div
                     key={r.submission_id}
@@ -144,15 +145,15 @@ function MyExamResults() {
                     }
                   >
                     <div
-                      role={r.feedback ? "button" : undefined}
-                      tabIndex={r.feedback ? 0 : undefined}
-                      aria-expanded={r.feedback ? isOpen : undefined}
+                      role={hasNotes ? "button" : undefined}
+                      tabIndex={hasNotes ? 0 : undefined}
+                      aria-expanded={hasNotes ? isOpen : undefined}
                       className={`flex items-center gap-3 px-4 py-[13px] ${
-                        r.feedback ? "cursor-pointer" : "cursor-default"
+                        hasNotes ? "cursor-pointer" : "cursor-default"
                       }`}
-                      onClick={() => r.feedback && toggle(r.submission_id)}
+                      onClick={() => hasNotes && toggle(r.submission_id)}
                       onKeyDown={(e) => {
-                        if (r.feedback && (e.key === "Enter" || e.key === " ")) {
+                        if (hasNotes && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           toggle(r.submission_id);
                         }
@@ -184,16 +185,24 @@ function MyExamResults() {
                         </div>
                       </div>
 
-                      {r.feedback && (
+                      {hasNotes && (
                         <span className="shrink-0 text-xs font-semibold text-[var(--brand-600)] dark:text-[var(--brand-400)]">
                           {isOpen ? t.hideFeedback : t.showFeedback}
                         </span>
                       )}
                     </div>
 
-                    {isOpen && r.feedback && (
-                      <div className="mr-4 mb-[13px] ml-[74px] rounded-[10px] border border-zinc-200 bg-[var(--brand-50)] px-3.5 py-2.5 text-[13px] leading-relaxed text-zinc-500 dark:border-zinc-800 dark:bg-[var(--brand-950)] dark:text-zinc-400">
-                        <Markdown content={r.feedback} dark={dark} fontSize={13} />
+                    {isOpen && hasNotes && (
+                      <div className="mr-4 mb-[13px] ml-[74px] flex flex-col gap-2 rounded-[10px] border border-zinc-200 bg-[var(--brand-50)] px-3.5 py-2.5 text-[13px] leading-relaxed text-zinc-500 dark:border-zinc-800 dark:bg-[var(--brand-950)] dark:text-zinc-400">
+                        {r.feedback && <Markdown content={r.feedback} dark={dark} fontSize={13} />}
+                        {r.question_comments?.map((q, i) => (
+                          <div key={i}>
+                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                              {q.question} · {fmt.number(q.points_earned)}/{fmt.number(q.points_possible)}
+                            </div>
+                            <div className="whitespace-pre-wrap">{q.comment}</div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
