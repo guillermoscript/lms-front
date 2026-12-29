@@ -4,6 +4,7 @@
  * GET /api/certificates/issue?courseId=X - Check eligibility
  */
 
+import { certificateLocale } from '@/lib/certificates/certificate-i18n'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
     // Falls back to simplified issuance if keys/packages aren't configured
     try {
       const { issueCertificate } = await import('@/lib/certificates/issue-certificate')
-      const result = await issueCertificate(studentId, courseId)
+      const result = await issueCertificate(studentId, courseId, certificateLocale(request))
 
       if (result.success) {
         // Attributed to the STUDENT even on a teacher-initiated issuance —

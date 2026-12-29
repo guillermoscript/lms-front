@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getApiAuthContext } from '@/lib/supabase/api-auth'
 import { generateCertificateHTML } from '@/lib/certificate-generator'
-import { generateCertificatePDF } from '@/lib/certificates/pdf-generator'
+import { generateCertificatePDF, generateQRCode } from '@/lib/certificates/pdf-generator'
+import { certificateLocale, certificateVerifyUrl } from '@/lib/certificates/certificate-i18n'
 import { getSchoolBrand } from '@/lib/themes/school-brand'
 import { resolveCertificateDesign } from '@/lib/certificates/default-design'
 
@@ -26,7 +27,7 @@ export async function GET(
       .from('certificates')
       .select(`
         *,
-        courses (title, tenant_id),
+        courses (title, tenant_id, thumbnail_url),
         certificate_templates (
           template_name,
           issuer_name,
@@ -67,7 +68,8 @@ export async function GET(
     const courseTitle = certificate.courses?.title || certificate.credential_json?.credentialSubject?.achievement?.name || 'Course'
     const issuerName = certificate.certificate_templates?.issuer_name || certificate.credential_json?.issuer?.name || 'LMS Platform'
     const score = certificate.completion_data?.averageExamScore || undefined
-    const verificationUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com'}/verify/${certificate.verification_code}`
+    const verificationUrl = certificateVerifyUrl(request, certificate.verification_code)
+    const locale = certificateLocale(request)
 
     // PDF download
     if (format === 'pdf') {
@@ -89,6 +91,8 @@ export async function GET(
         score,
         design,
         showQrCode: tmpl?.design_settings?.show_qr_code,
+        locale,
+        courseImageUrl: certificate.courses?.thumbnail_url,
       })
 
       const safeName = courseTitle.replace(/[^a-z0-9]/gi, '-').toLowerCase()
@@ -104,9 +108,13 @@ export async function GET(
     const template = certificate.certificate_templates
     const brand = await getSchoolBrand(tenantId)
     const html = generateCertificateHTML({
+      locale,
+      qrDataUrl:
+        template?.design_settings?.show_qr_code === false ? null : await generateQRCode(verificationUrl),
       certificateNumber: certificate.verification_code,
       studentName,
       courseTitle,
+      courseImageUrl: certificate.courses?.thumbnail_url,
       completionDate: new Date(certificate.issued_at),
       score,
       issuerName,

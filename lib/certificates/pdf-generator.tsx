@@ -22,6 +22,8 @@ import QRCode from 'qrcode';
 import { headingFontPath } from '@/lib/themes/brand-fonts';
 import type { KitHeadingFont } from '@/lib/themes/brand-outputs';
 import { CERTIFICATE_PAPER_INK, type ResolvedCertificateDesign } from './default-design';
+import { CERTIFICATE_STRINGS } from './certificate-i18n';
+import type { Locale } from '@/i18n';
 
 // =====================================================
 // Types
@@ -45,6 +47,9 @@ export interface CertificatePDFData {
     /** From the template's `design_settings.show_qr_code` — defaults to true. */
     showQrCode?: boolean;
     logoUrl?: string;
+    /** The course cover. Only PNG and JPEG can be drawn into a PDF. */
+    courseImageUrl?: string | null;
+    locale?: Locale;
 }
 
 /**
@@ -193,6 +198,7 @@ export const createStyles = (design: ResolvedCertificateDesign, headingFamily: s
         },
         // Organization seal
         sealContainer: {
+            marginTop: 'auto',
             marginBottom: 14,
         },
         sealRing: {
@@ -290,6 +296,12 @@ export const createStyles = (design: ResolvedCertificateDesign, headingFamily: s
             marginBottom: 14,
             textAlign: 'center',
         },
+        courseImage: {
+            width: 128,
+            height: 72,
+            objectFit: 'cover',
+            marginBottom: 10,
+        },
         // Score badge
         scoreBadge: {
             display: 'flex',
@@ -359,8 +371,8 @@ export const createStyles = (design: ResolvedCertificateDesign, headingFamily: s
             alignItems: 'center',
         },
         qrImage: {
-            width: 60,
-            height: 60,
+            width: 68,
+            height: 68,
             marginBottom: 3,
         },
         qrLabel: {
@@ -377,8 +389,8 @@ export const createStyles = (design: ResolvedCertificateDesign, headingFamily: s
             right: 0,
             textAlign: 'center',
             fontSize: 7,
-            color: CERTIFICATE_PAPER_INK.certId,
-            letterSpacing: 1.5,
+            color: CERTIFICATE_PAPER_INK.footerLabel,
+            letterSpacing: 1,
         },
     });
 };
@@ -392,14 +404,15 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
     const styles = createStyles(data.design, headingFamily);
     const primary = data.design.primary;
 
-    const formattedDate = data.completionDate.toLocaleDateString('en-US', {
+    const t = CERTIFICATE_STRINGS[data.locale ?? 'en'];
+    const formattedDate = data.completionDate.toLocaleDateString(t.dateLocale, {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
     });
 
     const signerName = data.signatureName || data.issuerName;
-    const signerTitle = data.signatureTitle || 'Official Issuer';
+    const signerTitle = data.signatureTitle || t.officialIssuer;
     const showQr = data.showQrCode !== false;
     const issuerMonogram = data.issuerName.substring(0, 3).toUpperCase();
 
@@ -434,11 +447,11 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
                     <Text style={styles.issuerName}>{data.issuerName}</Text>
 
                     {/* Title */}
-                    <Text style={styles.title}>Certificate of Completion</Text>
+                    <Text style={styles.title}>{t.title}</Text>
                     <View style={styles.titleRule} />
 
                     {/* Preamble */}
-                    <Text style={styles.preamble}>This is to certify that</Text>
+                    <Text style={styles.preamble}>{t.preamble}</Text>
 
                     {/* Student name */}
                     <Text style={styles.studentName}>{data.studentName}</Text>
@@ -451,16 +464,20 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
                     </View>
 
                     {/* Description */}
-                    <Text style={styles.description}>has successfully completed all requirements for the course</Text>
+                    <Text style={styles.description}>{t.description}</Text>
 
                     {/* Course name */}
                     <Text style={styles.courseName}>{data.courseTitle}</Text>
 
+                    {data.courseImageUrl && /\.(png|jpe?g)(\?|$)/i.test(data.courseImageUrl) && (
+                        <Image src={data.courseImageUrl} style={styles.courseImage} />
+                    )}
+
                     {/* Score badge */}
                     {data.score !== undefined && data.score > 0 && (
                         <View style={styles.scoreBadge}>
-                            <Text style={styles.scoreLabel}>Achievement Score</Text>
-                            <Text style={styles.scoreValue}>{Math.round(data.score)}%</Text>
+                            <Text style={styles.scoreLabel}>{t.scoreLabel}</Text>
+                            <Text style={styles.scoreValue}>{t.score(Math.round(data.score))}</Text>
                         </View>
                     )}
 
@@ -480,7 +497,7 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
                         {showQr && qrCodeDataUrl && (
                             <View style={styles.qrCol}>
                                 <Image src={qrCodeDataUrl} style={styles.qrImage} />
-                                <Text style={styles.qrLabel}>Verify</Text>
+                                <Text style={styles.qrLabel}>{t.scanToVerify}</Text>
                             </View>
                         )}
 
@@ -488,13 +505,13 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
                         <View style={styles.footerCol}>
                             <Text style={styles.footerName}>{formattedDate}</Text>
                             <View style={styles.footerRule} />
-                            <Text style={styles.footerLabel}>Date Issued</Text>
+                            <Text style={styles.footerLabel}>{t.dateIssued}</Text>
                         </View>
                     </View>
                 </View>
 
                 {/* Certificate number */}
-                <Text style={styles.certId}>{data.verificationCode}</Text>
+                <Text style={styles.certId}>{`${t.verificationCode}: ${data.verificationCode}`}</Text>
             </Page>
         </Document>
     );
@@ -507,7 +524,7 @@ const CertificateDocument: React.FC<{ data: CertificatePDFData; qrCodeDataUrl?: 
 /**
  * Generate QR code as data URL
  */
-async function generateQRCode(url: string): Promise<string> {
+export async function generateQRCode(url: string): Promise<string> {
     try {
         const qrDataUrl = await QRCode.toDataURL(url, {
             width: 200,

@@ -7,11 +7,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateCertificateHTML } from '@/lib/certificate-generator'
+import { generateQRCode } from '@/lib/certificates/pdf-generator'
+import { certificateLocale, certificateVerifyUrl } from '@/lib/certificates/certificate-i18n'
 import { getSchoolBrand } from '@/lib/themes/school-brand'
 import { resolveCertificateDesign } from '@/lib/certificates/default-design'
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ code: string }> }
 ) {
   try {
@@ -23,7 +25,7 @@ export async function GET(
       .select(`
         *,
         profiles!certificates_user_id_fkey(full_name),
-        courses(title),
+        courses(title, thumbnail_url),
         certificate_templates(
           template_name,
           issuer_name,
@@ -62,9 +64,15 @@ export async function GET(
     const template = certificate.certificate_templates
     const brand = await getSchoolBrand(certificate.tenant_id)
     const html = generateCertificateHTML({
+      locale: certificateLocale(request),
+      qrDataUrl:
+        template?.design_settings?.show_qr_code === false
+          ? null
+          : await generateQRCode(certificateVerifyUrl(request, certificate.verification_code)),
       certificateNumber: certificate.verification_code,
       studentName,
       courseTitle,
+      courseImageUrl: certificate.courses?.thumbnail_url,
       completionDate: new Date(certificate.issued_at),
       score,
       issuerName,
@@ -85,7 +93,8 @@ export async function GET(
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600',
+        // The wording follows the reader's language, so no shared cache.
+        'Cache-Control': 'private, no-cache',
       },
     })
   } catch (error) {

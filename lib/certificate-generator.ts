@@ -7,6 +7,8 @@
 
 import { KIT_HEADING_FONT_FILES } from './themes/brand-outputs'
 import { CERTIFICATE_PAPER_INK, type ResolvedCertificateDesign } from './certificates/default-design'
+import { CERTIFICATE_STRINGS } from './certificates/certificate-i18n'
+import type { Locale } from '@/i18n'
 
 interface CertificateData {
   certificateNumber: string
@@ -21,6 +23,11 @@ interface CertificateData {
   signatureTitle?: string | null
   signatureImageUrl?: string | null
   logoUrl?: string | null
+  /** The course cover, shown under the course name. */
+  courseImageUrl?: string | null
+  locale?: Locale
+  /** QR image of the verify link; omitted when the template turns the QR off. */
+  qrDataUrl?: string | null
 }
 
 /** `public/fonts/kit/…` → the `/fonts/kit/…` URL Next.js serves it at. */
@@ -29,7 +36,9 @@ function kitFontUrl(family: keyof typeof KIT_HEADING_FONT_FILES, weight: 400 | 7
 }
 
 export function generateCertificateHTML(data: CertificateData): string {
-  const formattedDate = data.completionDate.toLocaleDateString('en-US', {
+  const locale = data.locale ?? 'en'
+  const t = CERTIFICATE_STRINGS[locale]
+  const formattedDate = data.completionDate.toLocaleDateString(t.dateLocale, {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -75,8 +84,8 @@ export function generateCertificateHTML(data: CertificateData): string {
 
   const scoreSection = data.score != null
     ? `<div class="score-badge">
-        <span class="score-label">Achievement Score</span>
-        <span class="score-value">${Math.round(data.score)}%</span>
+        <span class="score-label">${t.scoreLabel}</span>
+        <span class="score-value">${t.score(Math.round(data.score))}</span>
       </div>`
     : ''
 
@@ -95,18 +104,18 @@ export function generateCertificateHTML(data: CertificateData): string {
     : ''
 
   const signerName = sigName || issuer
-  const signerTitle = sigTitle || 'Official Issuer'
+  const signerTitle = sigTitle || t.officialIssuer
 
   // Generate a subtle SVG guilloche pattern based on primary color
   const guillochePattern = generateGuillocheSVG(primaryColor)
 
   return `
 <!DOCTYPE html>
-<html lang="en">
+<html lang="${locale}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Certificate - ${escapeHtml(data.certificateNumber)}</title>
+  <title>${t.pageTitle} - ${escapeHtml(data.certificateNumber)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -124,6 +133,9 @@ ${fontFaceCss}
 
     .certificate {
       width: 1056px; height: 816px;
+      flex-shrink: 0;
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
       background: ${CERTIFICATE_PAPER_INK.paper};
       position: relative;
       overflow: hidden;
@@ -235,7 +247,7 @@ ${fontFaceCss}
     }
 
     /* Organization seal */
-    .org-seal { margin-bottom: 18px; }
+    .org-seal { margin-top: auto; margin-bottom: 18px; }
 
     .seal-ring {
       width: 76px; height: 76px;
@@ -391,7 +403,7 @@ ${fontFaceCss}
       justify-content: space-between;
       align-items: flex-end;
       width: 100%;
-      max-width: 580px;
+      max-width: 700px;
       margin-top: auto;
       padding-top: 12px;
     }
@@ -402,6 +414,17 @@ ${fontFaceCss}
       align-items: center;
       min-width: 160px;
     }
+
+    .course-image {
+      width: 224px; height: 126px;
+      object-fit: cover;
+      flex-shrink: 0;
+      padding: 4px;
+      border: 1px solid ${primaryColor}40;
+      margin-bottom: 14px;
+    }
+
+    .qr-image { width: 96px; height: 96px; margin-bottom: 4px; }
 
     .sig-image {
       height: 36px;
@@ -444,14 +467,16 @@ ${fontFaceCss}
       font-family: 'DM Sans', sans-serif;
       font-size: 9px;
       font-weight: 400;
-      color: ${CERTIFICATE_PAPER_INK.certId};
-      letter-spacing: 2px;
+      color: ${CERTIFICATE_PAPER_INK.footerLabel};
+      letter-spacing: 1px;
+      white-space: nowrap;
     }
 
-    /* Print styles */
+    /* Print styles: one landscape Letter page, same proportions as on screen */
+    @page { size: 11in 8.5in; margin: 0; }
     @media print {
       html, body { background: #fff; }
-      .certificate { box-shadow: none; width: 100%; height: 100%; }
+      .certificate { box-shadow: none; zoom: 1 !important; }
       .no-print { display: none !important; }
     }
 
@@ -478,7 +503,7 @@ ${fontFaceCss}
 </head>
 <body>
   <div class="action-bar no-print">
-    <button class="action-btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="action-btn" onclick="window.print()">${t.print}</button>
   </div>
 
   <div class="certificate">
@@ -502,10 +527,10 @@ ${fontFaceCss}
     <div class="content">
       ${sealSection}
       <div class="issuer-name">${issuer}</div>
-      <div class="cert-title">Certificate of Completion</div>
+      <div class="cert-title">${t.title}</div>
       <div class="title-rule"></div>
 
-      <div class="preamble">This is to certify that</div>
+      <div class="preamble">${t.preamble}</div>
       <div class="student-name">${escapeHtml(data.studentName)}</div>
 
       <div class="name-flourish">
@@ -514,8 +539,9 @@ ${fontFaceCss}
         <div class="flourish-line"></div>
       </div>
 
-      <div class="description">has successfully completed all requirements for the course</div>
+      <div class="description">${t.description}</div>
       <div class="course-name">${escapeHtml(data.courseTitle)}</div>
+      ${data.courseImageUrl ? `<img src="${escapeHtml(data.courseImageUrl)}" alt="" class="course-image" />` : ''}
 
       ${scoreSection}
 
@@ -526,16 +552,29 @@ ${fontFaceCss}
           <div class="footer-rule"></div>
           <div class="footer-label">${signerTitle}</div>
         </div>
+        ${data.qrDataUrl ? `<div class="footer-col">
+          <img src="${escapeHtml(data.qrDataUrl)}" alt="QR" class="qr-image" />
+          <div class="footer-label">${t.scanToVerify}</div>
+        </div>` : ''}
         <div class="footer-col">
           <div class="footer-name">${formattedDate}</div>
           <div class="footer-rule"></div>
-          <div class="footer-label">Date Issued</div>
+          <div class="footer-label">${t.dateIssued}</div>
         </div>
       </div>
     </div>
 
-    <div class="cert-id">${escapeHtml(data.certificateNumber)}</div>
+    <div class="cert-id">${t.verificationCode}: ${escapeHtml(data.certificateNumber)}</div>
   </div>
+  <script>
+    // Shrink the whole sheet on small screens instead of squashing its width.
+    function fit() {
+      document.querySelector('.certificate').style.zoom =
+        Math.min(1, (innerWidth - 24) / 1056, (innerHeight - 24) / 816);
+    }
+    addEventListener('resize', fit);
+    fit();
+  </script>
 </body>
 </html>
   `

@@ -3,6 +3,7 @@
  * Main function to issue certificates when students complete courses
  */
 
+import type { Locale } from '@/i18n';
 import { createClient } from '@/lib/supabase/server';
 import type { Json } from '@/lib/database.types';
 import { generateAchievementCredential, signCredential } from './open-badges';
@@ -36,7 +37,9 @@ export interface IssueCertificateResult {
  */
 export async function issueCertificate(
     userId: string,
-    courseId: number
+    courseId: number,
+    /** Language of the stored PDF. */
+    locale?: Locale
 ): Promise<IssueCertificateResult> {
     try {
         const supabase = await createClient();
@@ -213,6 +216,8 @@ export async function issueCertificate(
                 score: eligibility.completion.averageExamScore,
                 design,
                 showQrCode: template.design_settings?.show_qr_code,
+                locale,
+                courseImageUrl: template.course.thumbnail_url,
             },
             certificate.certificate_id,
             supabase
