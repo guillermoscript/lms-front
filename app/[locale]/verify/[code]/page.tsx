@@ -292,7 +292,7 @@ export default async function VerificationPage({ params }: PageProps) {
                 {/* Actions */}
                 <div className="mt-6 flex flex-col sm:flex-row gap-3">
                     <a
-                        href={certificate.pdf_url || `/api/certificates/view/${certificate.verification_code}`}
+                        href={certificate.pdf_url || `/api/certificates/view/${certificate.verification_code}?lang=${locale}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex-1"
