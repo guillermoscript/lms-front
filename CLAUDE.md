@@ -60,6 +60,7 @@ Branches: `<type>/<slug>-<issue#>`. Skill `/web-design-guidelines <path>` audits
 | Community spaces | `lib/community/`, `components/community/`, `app/actions/community.ts` | docs/COMMUNITY_SPACES.md |
 | Gamification, leagues | `lib/hooks/use-{gamification,league}*.ts`, `components/gamification/`, `supabase/functions/` | docs/GAMIFICATION.md |
 | Spaced review (FSRS) | `components/student/{review-session,due-reviews-banner}.tsx`, `app/[locale]/dashboard/student/reviews` | migration `*_add_fsrs_to_review_cards` |
+| View as student (read-only) | `lib/view-as/`, `app/actions/admin/view-as.ts`, `app/api/view-as/` | docs/claude/view-as.md |
 | Invitations | `lib/tenant/join-school.ts`, `app/actions/admin/invitations.ts`, `app/[locale]/join-school` | — |
 | Certificates | `lib/certificates/`, `app/api/certificates/`, `app/[locale]/verify/` | template-gated issue |
 | Notifications, push, email | `lib/{notifications,email}/`, `app/api/cron/send-pushes` | — |

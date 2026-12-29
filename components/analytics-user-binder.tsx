@@ -25,6 +25,7 @@ import type { Session } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { useAnalytics } from '@/lib/analytics/client'
 import { rolesFromAccessToken, traitsFromSessionUser } from '@/lib/analytics/identity'
+import { viewAsFromToken } from '@/lib/view-as/claim'
 
 export function AnalyticsUserBinder() {
   const analytics = useAnalytics()
@@ -36,7 +37,8 @@ export function AnalyticsUserBinder() {
 
     const bind = (session: Session | null | undefined) => {
       if (cancelled) return
-      const user = session?.user
+      // An admin viewing as a student must not be recorded as that student.
+      const user = viewAsFromToken(session?.access_token) ? undefined : session?.user
       const userId = user?.id ?? null
 
       Sentry.setUser(userId ? { id: userId } : null)
