@@ -84,6 +84,75 @@ export type ExamAggregate = {
   last: string | null;
 };
 
+function describeSubmissionList(
+  total: number,
+  offset: number,
+  rows: {
+    id: number;
+    student_name: string | null;
+    score: number | null;
+    submission_date: string;
+    review_status: string | null;
+  }[]
+): string {
+  return [
+    `${total} submission(s). Showing ${offset + 1}-${offset + rows.length}.`,
+    ...rows.map(
+      (r) =>
+        `- submission_id ${r.id}: ${r.student_name ?? "(no name)"} | score ${r.score ?? "not graded"} | ${r.review_status ?? "pending"} | ${r.submission_date}`
+    ),
+  ].join("\n");
+}
+
+/** Every question with what the student answered, so the model can evaluate it. */
+export function describeSubmissionForGrading(
+  props: {
+    submission: {
+      id: number;
+      exam_title: string;
+      student_name: string | null;
+      score: number | null;
+      feedback: string;
+      review_status: string;
+    };
+    questions: {
+      question_id: number;
+      text: string;
+      type: string;
+      options: { text: string; is_correct: boolean }[];
+      student_answer: string | null;
+      points_earned: number | null;
+      points_possible: number | null;
+      ai_feedback: string | null;
+      teacher_notes?: string | null;
+    }[];
+  },
+  rawQuestions: { question_id: number; question_options?: { option_id: number; option_text: string }[] }[]
+): string {
+  const { submission, questions } = props;
+  const lines = [
+    `Submission ${submission.id} | ${submission.student_name ?? "(no name)"} | ${submission.exam_title}`,
+    `Score: ${submission.score ?? "not graded"} | status: ${submission.review_status}`,
+  ];
+  if (submission.feedback) lines.push(`General feedback: ${submission.feedback}`);
+
+  questions.forEach((q, i) => {
+    // A choice answer is stored as the option id.
+    const chosen = rawQuestions
+      .find((r) => r.question_id === q.question_id)
+      ?.question_options?.find((o) => String(o.option_id) === q.student_answer)?.option_text;
+    const correct = q.options.filter((o) => o.is_correct).map((o) => o.text);
+    lines.push("", `${i + 1}. [question_id ${q.question_id}, ${q.type}] ${q.text}`);
+    if (q.options.length > 0) lines.push(`Options: ${q.options.map((o) => o.text).join(" / ")}`);
+    if (correct.length > 0) lines.push(`Correct answer: ${correct.join(", ")}`);
+    lines.push(`Student answered: ${chosen ?? q.student_answer ?? "(no answer)"}`);
+    lines.push(`Points: ${q.points_earned ?? "not graded"}/${q.points_possible ?? "?"}`);
+    if (q.ai_feedback) lines.push(`AI feedback: ${q.ai_feedback}`);
+    if (q.teacher_notes) lines.push(`Teacher comment: ${q.teacher_notes}`);
+  });
+  return lines.join("\n");
+}
+
 /**
  * Writes per-question points and comments and returns the recomputed 0–100
  * score. Writes nothing unless every question ends up graded (parked free-text
@@ -370,7 +439,8 @@ export function registerAnalyticsTools(server: LmsServer) {
             has_more: total > offset + submissions.length,
             submissions,
           },
-          output: text(`${total} submission(s).`),
+          // The model only reads this text; `props` go to the view.
+          output: text(describeSubmissionList(total, offset, submissions)),
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
@@ -615,14 +685,10 @@ export function registerAnalyticsTools(server: LmsServer) {
           },
         };
 
-        const name = props.submission.student_name ?? props.submission.student_id;
         return widget({
           props,
-          output: text(
-            `Submission ${submission_id} by ${name} — ${questionRows.length} question(s), ` +
-              `current score ${props.submission.score ?? "pending"}, status "${props.submission.review_status}". ` +
-              `Override the score and feedback in the widget, then Save.`
-          ),
+          // The model only reads this text; `props` go to the view.
+          output: text(describeSubmissionForGrading(props, (questions as any[]) ?? [])),
         });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
